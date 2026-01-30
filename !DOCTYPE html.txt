@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Sengketa - Kota Tangerang</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body { background-color: #f8f9fa; }
+        /* Tinggi Peta */
+        #map { height: 600px; width: 100%; border-radius: 8px; border: 2px solid #ddd; }
+        /* Warna Status untuk Kartu Statistik */
+        .bg-active { background-color: #dc3545; color: white; } /* Merah */
+        .bg-process { background-color: #ffc107; color: black; } /* Kuning */
+        .bg-resolved { background-color: #198754; color: white; } /* Hijau */
+        
+        /* Legenda Peta */
+        .legend { background: white; padding: 10px; line-height: 18px; color: #555; border-radius: 5px; box-shadow: 0 0 15px rgba(0,0,0,0.2); }
+        .legend i { width: 18px; height: 18px; float: left; margin-right: 8px; opacity: 0.7; border-radius: 50%; }
+        
+        /* Responsif untuk Mobile */
+        @media (max-width: 768px) {
+            #map { height: 400px; }
+        }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container-fluid">
+        <span class="navbar-brand mb-0 h1">🗺️ Portal Data Sengketa Kota Tangerang</span>
+    </div>
+</nav>
+
+<div class="container-fluid px-4">
+    <div class="row mb-4 text-center">
+        <div class="col-md-3 mb-2">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title">Total Kasus</h5>
+                    <h2 id="total-count">0</h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-2">
+            <div class="card shadow-sm bg-active">
+                <div class="card-body">
+                    <h5 class="card-title">Sengketa Aktif (Merah)</h5>
+                    <h2 id="active-count">0</h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-2">
+            <div class="card shadow-sm bg-process">
+                <div class="card-body">
+                    <h5 class="card-title">Sedang Proses (Kuning)</h5>
+                    <h2 id="process-count">0</h2>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-2">
+            <div class="card shadow-sm bg-resolved">
+                <div class="card-body">
+                    <h5 class="card-title">Selesai (Hijau)</h5>
+                    <h2 id="resolved-count">0</h2>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-3 mb-3">
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <i class="bi bi-funnel"></i> Filter Data
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Cari Lokasi / Pihak</label>
+                        <input type="text" id="search-input" class="form-control" placeholder="Contoh: Cipondoh...">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Status Sengketa</label>
+                        <select id="status-filter" class="form-select">
+                            <option value="all">Semua Status</option>
+                            <option value="Merah">🔴 Sengketa Aktif</option>
+                            <option value="Kuning">🟡 Sedang Proses</option>
+                            <option value="Hijau">🟢 Selesai</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Tahun Pelaporan</label>
+                        <select id="year-filter" class="form-select">
+                            <option value="all">Semua Tahun</option>
+                            <option value="2024">2024</option>
+                            <option value="2023">2023</option>
+                            <option value="2022">2022</option>
+                            <option value="2021">2021</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary w-100" onclick="updateMap()">Terapkan Filter</button>
+                    <button class="btn btn-outline-secondary w-100 mt-2" onclick="resetFilter()">Reset</button>
+                </div>
+            </div>
+            
+            <div class="alert alert-info mt-3 small">
+                <strong>Panduan:</strong>
+                <ul>
+                    <li>Klik lingkaran di peta untuk detail.</li>
+                    <li>Gunakan filter untuk menyaring data.</li>
+                    <li>Statistik di atas berubah real-time.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="col-md-9">
+            <div id="map"></div>
+        </div>
+    </div>
+</div>
+
+<footer class="mt-5 py-3 bg-light text-center border-top">
+    <p class="mb-0 text-muted">© 2024 Portal Data Sengketa - Kota Tangerang</p>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    // 1. Inisialisasi Peta (Fokus di Kota Tangerang)
+    const map = L.map('map').setView([-6.1702, 106.6403], 13); // Koordinat Tangerang Kota
+
+    // Layer Peta Dasar (OpenStreetMap)
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    // 2. Data Dummy (10 Lokasi di Tangerang)
+    // Status: Merah (Aktif), Kuning (Proses), Hijau (Selesai)
+    const rawData = [
+        { id: 1, lokasi: "Lahan Kosong Jl. Merdeka", lat: -6.1820, lng: 106.6250, status: "Merah", tahun: 2024, pihak: "PT. ABC vs Warga", ket: "Sengketa batas tanah" },
+        { id: 2, lokasi: "Pasar Lama Area Belakang", lat: -6.1750, lng: 106.6320, status: "Kuning", tahun: 2023, pihak: "Pemkot vs Swasta", ket: "Mediasi tahap 2" },
+        { id: 3, lokasi: "Perumahan Cipondoh Makmur", lat: -6.1900, lng: 106.6800, status: "Hijau", tahun: 2022, pihak: "Ahli Waris A vs B", ket: "Selesai (Inkracht)" },
+        { id: 4, lokasi: "Tanah Wakaf Ciledug", lat: -6.2200, lng: 106.7000, status: "Merah", tahun: 2024, pihak: "Yayasan vs Penggarap", ket: "Penyerobotan lahan" },
+        { id: 5, lokasi: "Kawasan Industri Jatiuwung", lat: -6.1850, lng: 106.5800, status: "Kuning", tahun: 2023, pihak: "Buruh vs Pabrik", ket: "Verifikasi BPN" },
+        { id: 6, lokasi: "Ruko Tangcity Sisi Barat", lat: -6.1950, lng: 106.6350, status: "Hijau", tahun: 2021, pihak: "Developer vs Tenant", ket: "Kesepakatan Damai" },
+        { id: 7, lokasi: "Area Situ Bulakan", lat: -6.1600, lng: 106.5900, status: "Merah", tahun: 2024, pihak: "Warga vs Pengembang", ket: "Tumpang tindih sertifikat" },
+        { id: 8, lokasi: "Tanah Garapan Karawaci", lat: -6.1980, lng: 106.6050, status: "Kuning", tahun: 2023, pihak: "Keluarga X vs Y", ket: "Proses Pengadilan" },
+        { id: 9, lokasi: "Batuceper Gudang Lama", lat: -6.1400, lng: 106.6600, status: "Hijau", tahun: 2022, pihak: "Bank vs Debitur", ket: "Lelang Eksekusi" },
+        { id: 10, lokasi: "Pinang Akses Tol", lat: -6.2100, lng: 106.6700, status: "Merah", tahun: 2023, pihak: "Warga vs Jasa Marga", ket: "Ganti rugi belum cair" }
+    ];
+
+    let markersLayer = L.layerGroup().addTo(map);
+
+    // Fungsi untuk menentukan warna marker berdasarkan status
+    function getColor(status) {
+        switch(status) {
+            case 'Merah': return '#dc3545'; // Merah
+            case 'Kuning': return '#ffc107'; // Kuning/Emas
+            case 'Hijau': return '#198754'; // Hijau
+            default: return '#007bff';
+        }
+    }
+
+    // 3. Fungsi Render Peta & Statistik
+    function updateMap() {
+        // Bersihkan marker lama
+        markersLayer.clearLayers();
+
+        // Ambil nilai filter
+        const searchVal = document.getElementById('search-input').value.toLowerCase();
+        const statusVal = document.getElementById('status-filter').value;
+        const yearVal = document.getElementById('year-filter').value;
+
+        // Variabel hitungan
+        let countTotal = 0;
+        let countMerah = 0;
+        let countKuning = 0;
+        let countHijau = 0;
+
+        // Filter Data
+        rawData.forEach(item => {
+            const matchSearch = item.lokasi.toLowerCase().includes(searchVal) || item.pihak.toLowerCase().includes(searchVal);
+            const matchStatus = statusVal === 'all' || item.status === statusVal;
+            const matchYear = yearVal === 'all' || item.tahun == yearVal;
+
+            if (matchSearch && matchStatus && matchYear) {
+                // Update Hitungan
+                countTotal++;
+                if (item.status === 'Merah') countMerah++;
+                else if (item.status === 'Kuning') countKuning++;
+                else if (item.status === 'Hijau') countHijau++;
+
+                // Buat Marker Bulat (CircleMarker)
+                const marker = L.circleMarker([item.lat, item.lng], {
+                    radius: 10,
+                    fillColor: getColor(item.status),
+                    color: "#fff",
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                });
+
+                // Popup Informasi
+                const popupContent = `
+                    <strong>${item.lokasi}</strong><br>
+                    <hr style="margin:5px 0;">
+                    <span class="badge ${item.status === 'Merah' ? 'bg-danger' : item.status === 'Kuning' ? 'bg-warning text-dark' : 'bg-success'}">${item.status}</span>
+                    <br><strong>Tahun:</strong> ${item.tahun}
+                    <br><strong>Pihak:</strong> ${item.pihak}
+                    <br><strong>Ket:</strong> ${item.ket}
+                `;
+
+                marker.bindPopup(popupContent);
+                markersLayer.addLayer(marker);
+            }
+        });
+
+        // Update Statistik di Dashboard
+        document.getElementById('total-count').innerText = countTotal;
+        document.getElementById('active-count').innerText = countMerah;
+        document.getElementById('process-count').innerText = countKuning;
+        document.getElementById('resolved-count').innerText = countHijau;
+    }
+
+    // Fungsi Reset Filter
+    function resetFilter() {
+        document.getElementById('search-input').value = '';
+        document.getElementById('status-filter').value = 'all';
+        document.getElementById('year-filter').value = 'all';
+        updateMap();
+    }
+
+    // Tambahkan Legenda Manual di Peta
+    const legend = L.control({position: 'bottomright'});
+    legend.onAdd = function (map) {
+        const div = L.DomUtil.create('div', 'legend');
+        div.innerHTML += "<strong>Status Sengketa</strong><br>";
+        div.innerHTML += '<i style="background: #dc3545"></i> Aktif<br>';
+        div.innerHTML += '<i style="background: #ffc107"></i> Proses<br>';
+        div.innerHTML += '<i style="background: #198754"></i> Selesai<br>';
+        return div;
+    };
+    legend.addTo(map);
+
+    // Jalankan pertama kali
+    updateMap();
+
+</script>
+
+</body>
+</html>
